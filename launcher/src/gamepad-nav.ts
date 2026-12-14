@@ -454,11 +454,9 @@ function openSelectPicker(select: HTMLSelectElement, family: GamepadFamily): voi
 interface HintContext {
   family: GamepadFamily
   scope: ScopeKind
-  focusedKind: 'slider' | 'radio' | 'modified' | 'default'
-  canReset: boolean
+  focusedKind: 'slider' | 'radio' | 'default'
   showSections: boolean
   canLaunch: boolean
-  launchLabel: string
   canOpenMore: boolean
 }
 
@@ -479,9 +477,7 @@ function renderHintStrip(ctx: HintContext): string {
 
   items.push(`<span class="gp-hint">${badge(ctx.family, 'back')}<span>${esc(t('Back'))}</span></span>`)
 
-  if (ctx.canReset) {
-    items.push(`<span class="gp-hint gp-hint-secondary">${badge(ctx.family, 'secondary')}<span>${esc(t('Reset'))}</span></span>`)
-  } else if (state.tab === 'Settings') {
+  if (state.tab === 'Settings') {
     items.push(`<span class="gp-hint gp-hint-secondary">${badge(ctx.family, 'secondary')}<span>${esc(t('Changed'))}</span></span>`)
   }
 
@@ -494,7 +490,7 @@ function renderHintStrip(ctx: HintContext): string {
   }
 
   if (ctx.canLaunch) {
-    items.push(`<span class="gp-hint gp-hint-launch">${badge(ctx.family, 'launch')}<span>${esc(ctx.launchLabel)}</span></span>`)
+    items.push(`<span class="gp-hint gp-hint-launch">${badge(ctx.family, 'launch')}<span>${esc(t('Play'))}</span></span>`)
   }
 
   return items.join('')
@@ -582,31 +578,23 @@ export function initGamepadNavigation(callbacks: GamepadNavCallbacks): () => voi
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const isSlider = active instanceof HTMLInputElement && active.type === 'range'
     const isRadio = active instanceof HTMLButtonElement && active.getAttribute('role') === 'radio'
-    const canReset = Boolean(
-      scope.kind === 'main' &&
-      active?.closest('.setting-row.is-modified')?.querySelector('.revert-btn:not(:disabled)'),
-    )
 
     const launchBtn = el<HTMLButtonElement>('topbar-launch')
-    const canLaunch = Boolean(launchBtn && !launchBtn.disabled && isElementVisible(launchBtn))
-    const launchLabel = state.process?.active
-      ? state.process.kind === 'play' ? t('Stop game') : t('Cancel')
-      : t('Play')
+    const canLaunch = Boolean(!state.process?.active && launchBtn && !launchBtn.disabled && isElementVisible(launchBtn))
 
     const moreBtn = el<HTMLButtonElement>('launch-more')
     const canOpenMore = Boolean(moreBtn && !moreBtn.hidden && !moreBtn.disabled && isElementVisible(moreBtn))
 
     const showSections = state.tab === 'Settings' && !state.search.trim() && !state.changedOnly
-    const focusedKind: HintContext['focusedKind'] = isSlider ? 'slider' : isRadio ? 'radio' : canReset ? 'modified' : 'default'
+    const focusedKind: HintContext['focusedKind'] = isSlider ? 'slider' : isRadio ? 'radio' : 'default'
 
     const signature = [
       activeFamily,
       scope.kind,
       state.tab,
       focusedKind,
-      canReset ? '1' : '0',
       showSections ? '1' : '0',
-      canLaunch ? launchLabel : '0',
+      canLaunch ? '1' : '0',
       canOpenMore ? '1' : '0',
       getLanguage(),
     ].join('|')
@@ -617,10 +605,8 @@ export function initGamepadNavigation(callbacks: GamepadNavCallbacks): () => voi
         family: activeFamily,
         scope: scope.kind,
         focusedKind,
-        canReset,
         showSections,
         canLaunch,
-        launchLabel,
         canOpenMore,
       })
     }
@@ -1042,14 +1028,6 @@ export function initGamepadNavigation(callbacks: GamepadNavCallbacks): () => voi
   function handleSecondaryAction(): void {
     const scope = getActiveScope()
     if (scope.kind !== 'main' || state.capturingBind) return
-    const active = document.activeElement
-    if (active instanceof HTMLElement) {
-      const revert = active.closest('.setting-row.is-modified')?.querySelector<HTMLButtonElement>('.revert-btn:not(:disabled)')
-      if (revert && isElementVisible(revert)) {
-        revert.click()
-        return
-      }
-    }
     if (state.tab === 'Settings') {
       const changed = el<HTMLButtonElement>('changed-filter')
       if (changed && !changed.disabled && isElementVisible(changed)) changed.click()
@@ -1077,9 +1055,13 @@ export function initGamepadNavigation(callbacks: GamepadNavCallbacks): () => voi
   function handleLaunchShortcut(): void {
     if (getActiveScope().kind !== 'main' || state.capturingBind) return
     const launch = el<HTMLButtonElement>('topbar-launch')
-    if (launch && !launch.disabled && isElementVisible(launch)) {
-      launch.click()
+    if (!launch || launch.disabled || !isElementVisible(launch)) return
+    // Never stop a running game or cancel shader preparation on a single Start/Options press.
+    if (state.process?.active) {
+      focusElement(launch)
+      return
     }
+    launch.click()
   }
 
   function dispatchAction(action: GamepadAction): void {
